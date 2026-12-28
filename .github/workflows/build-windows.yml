@@ -1,0 +1,111 @@
+name: Windows build
+
+# Construit VoixLocale.exe et VoixLocale-Setup.exe sur un vrai Windows,
+# puis verifie que le binaire demarre reellement. Le job echoue si l'application ne s'ouvre pas.
+
+on:
+  push:
+    branches: [main, master]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 40
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Installer les dependances
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pyinstaller
+
+      - name: Test de l'interface hors ecran
+        run: python voixlocale/__main__.py --selftest
+
+      - name: Construire l'executable
+        run: |
+          pyinstaller --noconfirm --clean --windowed --name VoixLocale `
+            --icon "voixlocale.ico" `
+            --collect-all kokoro_onnx --collect-all piper --collect-all faster_whisper `
+            --collect-all onnxruntime --collect-all espeakng_loader --collect-all av `
+            voixlocale\__main__.py
+
+      - name: Test 1 - l'executable se lance et rend la main
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath "dist\VoixLocale\VoixLocale.exe" -ArgumentList "--selftest" -PassThru -Wait
+          if ($p.ExitCode -ne 0) {
+            Write-Error "Le test interne de l'executable a echoue (code $($p.ExitCode))."
+            exit 1
+          }
+          Write-Host "Test interne : OK"
+
+      - name: Test 2 - la fenetre s'ouvre vraiment
+        shell: pwsh
+        run: |
+          $proc = Start-Process -FilePath "dist\VoixLocale\VoixLocale.exe" -PassThru
+          $ouvert = $false
+          for ($i = 0; $i -lt 40; $i++) {
+            Start-Sleep -Seconds 1
+            if ($proc.HasExited) { break }
+            $proc.Refresh()
+            if ($proc.MainWindowTitle) { $ouvert = $true; break }
+          }
+          $titre = if ($ouvert) { $proc.MainWindowTitle } else { "(aucune fenetre)" }
+          if (-not $proc.HasExited) { Stop-Process -Id $proc.Id -Force }
+          if (-not $ouvert) {
+            Write-Error "L'application n'a pas ouvert de fenetre en 40 s : $titre"
+            exit 1
+          }
+          Write-Host "Fenetre ouverte : $titre"
+
+      - name: Installer Inno Setup
+        shell: pwsh
+        run: |
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
+          if (-not (Test-Path $iscc)) { Write-Error "Inno Setup introuvable."; exit 1 }
+
+      - name: Construire l'installateur
+        shell: pwsh
+        run: |
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "Installer\voixlocale.iss"
+          if ($LASTEXITCODE -ne 0) { Write-Error "ISCC a echoue."; exit 1 }
+          if (-not (Test-Path "Installer\Output\VoixLocale-Setup.exe")) {
+            Write-Error "VoixLocale-Setup.exe n'a pas ete produit."; exit 1
+          }
+
+      - name: Test 3 - l'installateur s'installe en silence
+        shell: pwsh
+        run: |
+          $setup = "Installer\Output\VoixLocale-Setup.exe"
+          $p = Start-Process -FilePath $setup -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART" -PassThru -Wait
+          if ($p.ExitCode -ne 0) { Write-Error "Installation silencieuse echouee (code $($p.ExitCode))."; exit 1 }
+          $exe = Join-Path $env:LOCALAPPDATA "VoixLocale\VoixLocale.exe"
+          if (-not (Test-Path $exe)) { Write-Error "Le binaire installe est absent : $exe"; exit 1 }
+          Write-Host "Installation silencieuse : OK"
+
+      - name: Publier les artefacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: VoixLocale-windows
+          path: |
+            Installer/Output/VoixLocale-Setup.exe
+            dist/VoixLocale/VoixLocale.exe
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publier la release (tag v*)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: Installer/Output/VoixLocale-Setup.exe
