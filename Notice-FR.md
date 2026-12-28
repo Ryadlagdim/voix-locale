@@ -59,9 +59,13 @@ Testé pour de vrai, sur une machine de test Linux à un seul cœur (pas sur ton
 - un test de bout en bout dans l'interface : clic sur **Générer la voix**, calcul dans le fil séparé, 4,5 s d'audio produites en 3,7 s, WAV écrit sur le disque, boutons Écouter et Enregistrer activés ;
 - un test de bout en bout en transcription : fichier choisi, transcription française rendue presque mot pour mot, langue détectée `fr`.
 
+Testé aussi, sur un Windows Server réel (runner GitHub Actions, dépôt public) :
+
+- construction de l'exécutable avec PyInstaller, puis lancement réel : le binaire démarre et sa fenêtre s'ouvre ;
+- construction de l'installateur avec Inno Setup, puis installation en silence et vérification que le binaire installé est bien là. Les trois tests sont verts et font échouer la construction s'ils échouent.
+
 Non testé, et je te le dis franchement :
 
-- **l'installateur Windows** n'a pas pu être exécuté ici (pas de Windows sous la main) : le script est écrit et relu, mais la première exécution réelle sera chez toi ;
 - les modèles *medium* et *turbo* n'ont pas pu tourner dans mon environnement de test (limité à 1 Go de mémoire) : leur poids est vérifié, leur vitesse ne l'est pas ;
 - la vitesse sur ton i7 n'est pas mesurée : les chiffres de la section 5 viennent d'un seul cœur, ton processeur en a douze.
 
