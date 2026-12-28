@@ -1,0 +1,9 @@
+venv/
+venv-build/
+models/
+__pycache__/
+build/
+dist/
+Installer/Output/
+*.wav
+*.log

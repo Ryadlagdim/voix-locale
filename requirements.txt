@@ -1,0 +1,6 @@
+kokoro-onnx==0.7.0
+soundfile==0.14.0
+faster-whisper==1.2.1
+piper-tts==1.9.2
+PySide6-Essentials==6.12.1
+numpy>=2.0
