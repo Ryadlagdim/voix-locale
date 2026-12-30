@@ -10,6 +10,11 @@ on:
   pull_request:
   workflow_dispatch:
 
+# The release step writes an asset onto the tag's release: without this the token
+# is read-only and the build fails at the very last step, with a green binary.
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: windows-latest
