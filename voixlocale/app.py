@@ -246,11 +246,16 @@ class Window(QWidget):
             self.chip.setText("Modèles prêts · hors ligne")
 
     def download_models(self):
+        if self.dl_worker is not None and self.dl_worker.isRunning():
+            # a second click while the files are already coming down would start a
+            # second worker writing the same paths: two writers, one file
+            return
         self.chip.setText("Téléchargement…")
         self.dl = DLWorker(engine.KOKORO + engine.PIPER_AR); self.dl_worker = self.dl
         self.dl.progress.connect(lambda d, t, n: self.chip.setText(f"Téléchargement {d:.0f}/{t:.0f} Mo"))
         self.dl.done.connect(self.refresh_chip)
         self.dl.failed.connect(lambda m: self.chip.setText("Échec du téléchargement"))
+        self.dl.finished.connect(lambda: setattr(self, "dl_worker", None))
         self.dl.start()
 
     def generate(self):
@@ -264,6 +269,10 @@ class Window(QWidget):
 
     def on_tts(self, audio, sr, dur, dt, text):
         self.audio, self.sr = audio, sr
+        # a new take is a new file: the preview WAV kept from the previous one
+        # meant "Ecouter" replayed the first voice he generated, however many
+        # times he regenerated. Nothing may reuse the old file after this line.
+        self.last_wav = None
         self.btn_gen.setEnabled(True); self.btn_play.setEnabled(True); self.btn_save.setEnabled(True); self.bar.hide()
         rtf = dt / max(dur, 0.01)
         self.status.setText(f"{dur:.1f} s d'audio calculées en {dt:.1f} s (×{rtf:.2f} du temps réel) · {sr//1000} kHz")
@@ -317,6 +326,37 @@ class Window(QWidget):
         if path:
             Path(path).write_text(self.out.toPlainText(), encoding="utf-8"); self.status2.setText(f"Enregistré : {path}")
 
+def _check_play_uses_the_new_take(win) -> None:
+    """Deux generations successives doivent donner deux fichiers differents.
+
+    Le defaut corrige: play() gardait le premier WAV en cache, donc "Ecouter"
+    rejouait la premiere voix apres chaque nouvelle generation. Le test ne touche
+    pas aux modeles: il pose l'audio a la main, comme le ferait on_tts.
+    """
+    import numpy as np
+    played = []
+    real = QDesktopServices
+
+    class _Capture:
+        @staticmethod
+        def openUrl(url):
+            played.append(url.toLocalFile())
+
+    globals()["QDesktopServices"] = _Capture
+    try:
+        win.on_tts(np.zeros(4000, dtype=np.float32), 22050, 0.18, 0.05, "premiere")
+        win.play()
+        first = Path(played[-1]).read_bytes()
+        win.on_tts(np.full(4000, 0.25, dtype=np.float32), 22050, 0.18, 0.05, "seconde")
+        win.play()
+        second = Path(played[-1]).read_bytes()
+    finally:
+        globals()["QDesktopServices"] = real
+    assert played[0] == played[1], "l'apercu doit toujours etre le meme fichier temporaire"
+    assert first != second, "Ecouter rejoue la premiere voix apres une nouvelle generation"
+    print("deux generations, deux fichiers: ok")
+
+
 def selftest() -> int:
     """Verifie que la fenetre se construit et que les deux onglets existent. Sert au test de demarrage."""
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -326,6 +366,7 @@ def selftest() -> int:
     assert win.voice.count() >= 1, "au moins une voix doit etre proposee"
     win.switch(1); app.processEvents()
     assert win.stack.currentIndex() == 1, "le changement d'onglet doit fonctionner"
+    _check_play_uses_the_new_take(win)
     print("selftest ok")
     return 0
 
